@@ -36,6 +36,7 @@ All settings live in the bundle row (`Read confinement` in the plugin list) and 
 - Tools without a declared path argument are trusted by default; `strictUnknownTools` turns that into a refusal.
 - macOS only. The plugin refuses to activate elsewhere rather than giving partial protection.
 - Network exfiltration is not addressed.
+- Tools and CLIs that need a protected root (`gh` reads `~/.config/gh`, `ssh` reads `~/.ssh`) stop working from inside the agent. Run them outside the agent, or disable this plugin while you need them.
 
 ## Diagnostics
 

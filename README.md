@@ -52,3 +52,9 @@ node --test test/*.test.js
 ## Limits
 
 See "Known limits" in [docs/DETAIL.md](docs/DETAIL.md): environment and Keychain secrets, network exfiltration, and a narrow symlink race are out of scope. The shell layer in `deny-list` mode is a secret blocklist, not a perimeter.
+
+One consequence worth knowing first: CLIs that read a protected root stop working from inside the agent — `gh` reads `~/.config/gh`, `ssh` reads `~/.ssh`. Run them outside the agent, or disable the plugin while you need them.
+
+## Repository
+
+<https://github.com/sudri-code/ReadPermissionDSH>
