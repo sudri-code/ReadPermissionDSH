@@ -167,3 +167,16 @@ test('the slash command is registered when the commands service is mounted', () 
     restore()
   }
 })
+
+test('a non-macOS host refuses activation instead of protecting partially', () => {
+  const descriptor = Object.getOwnPropertyDescriptor(process, 'platform')
+  const restore = withEnv({ DSH_READ_CONFINEMENT_PROBE: '0' })
+  try {
+    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
+    const { ctx } = fakeContext()
+    assert.throws(() => apply(ctx, {}), /refuses to activate elsewhere/)
+  } finally {
+    if (descriptor !== undefined) Object.defineProperty(process, 'platform', descriptor)
+    restore()
+  }
+})
