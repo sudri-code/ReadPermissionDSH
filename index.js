@@ -26,6 +26,7 @@ import { createGate } from './lib/gate.js'
 import { SYSTEM_READ_ROOTS, installConfineFence, readFenceForms } from './lib/sandbox.js'
 import { renderCheck, renderStatus } from './lib/status.js'
 import { compatibilityProfile, probeCompatibility } from './lib/compat.js'
+import { changeRoot, normalizeRootInput, renderRoots } from './lib/roots.js'
 
 export const name = 'read-confinement'
 
@@ -86,6 +87,7 @@ export function apply(ctx, rawConfig) {
 
   const state = {
     config,
+    rawConfig: rawConfig !== null && typeof rawConfig === 'object' ? rawConfig : {},
     paths,
     warnings,
     home: paths.canonical(home),
@@ -432,10 +434,12 @@ function registerCommand(ctx, state, journal) {
   if (typeof ctx.inject !== 'function') return
   ctx.inject(['commands'], (sub) => {
     if (typeof sub.commands?.register !== 'function') return
+    const writable = ctx.fiber?.entry !== undefined && typeof ctx.get('configEditor')?.edit === 'function'
+    journal.record({ ev: 'commands', lv: 'info', act: writable ? 'writable' : 'readonly', why: writable ? 'config-editor' : 'no-config-editor' })
     sub.commands.register({
       name: 'read-confinement',
-      description: 'Show read-confinement status, journal tail, or a path verdict',
-      input: { hint: '[status|doctor|log [n]|check <path>]', attachments: false },
+      description: 'Show read-confinement status, journal tail, a path verdict, or manage readable and protected roots',
+      input: { hint: '[status|doctor|log [n]|check <path>|list|allow <path>|deny <path>|remove <path>]', attachments: false },
       handler: (invocation) => runCommand({ ctx, state, journal, invocation }),
     })
   })
@@ -449,12 +453,25 @@ function registerCommand(ctx, state, journal) {
  * @param {{ rawInput: string, agent: object }} input.invocation - the command invocation.
  * @returns {{ kind: 'success' | 'error', text: string }} the command result.
  */
-function runCommand(input) {
+async function runCommand(input) {
   const [word = 'status', ...rest] = input.invocation.rawInput.trim().split(/\s+/u).filter(Boolean)
   try {
     switch (word) {
       case 'status':
         return { kind: 'success', text: renderStatus(input.state, currentVersion()) }
+      case 'roots':
+      case 'list':
+        return { kind: 'success', text: renderRoots({
+          readRoots: input.state.config.readRoots,
+          denyRoots: input.state.config.denyRoots,
+          configuredReadRoots: asList(input.state.rawConfig.readRoots),
+          configuredDenyRoots: asList(input.state.rawConfig.denyRoots),
+          display: input.state.paths.display,
+        }) }
+      case 'allow':
+      case 'deny':
+      case 'remove':
+        return editRoot(input, word, rest.join(' '))
       case 'doctor': {
         const status = renderStatus(input.state, currentVersion())
         const errors = input.state.journalFile === undefined
@@ -467,11 +484,81 @@ function runCommand(input) {
       case 'check':
         return { kind: 'success', text: renderCheck(checkInput(input.ctx, input.state, rest.join(' '))) }
       default:
-        return { kind: 'error', text: 'usage: /read-confinement [status|doctor|log [n]|check <path>]' }
+        return { kind: 'error', text: 'usage: /read-confinement [status|doctor|log [n]|check <path>|list|allow <path>|deny <path>|remove <path>]' }
     }
   } catch (error) {
     return { kind: 'error', text: `read-confinement: ${describe(error)}` }
   }
+}
+
+/**
+ * Persist one root-list change through the profile config editor. The row is
+ * the source of truth, so a successful edit restarts the plugin and the new
+ * lists apply to every session.
+ *
+ * @param {object} input - command inputs.
+ * @param {string} word - `allow`, `deny`, or `remove`.
+ * @param {string} rawPath - the path argument.
+ * @returns {Promise<{ kind: 'success' | 'error', text: string }>} the command result.
+ */
+async function editRoot(input, word, rawPath) {
+  const { ctx, state } = input
+  const normalized = normalizeRootInput(rawPath, {
+    home: process.env.HOME ?? '',
+    expand: state.paths.expand,
+    canonical: state.paths.canonical,
+  })
+  if (normalized.root === undefined) return { kind: 'error', text: `read-confinement: ${normalized.error}` }
+  const root = normalized.root
+  const editor = typeof ctx.get === 'function' ? ctx.get('configEditor') : undefined
+  const entry = ctx.fiber?.entry
+  if (editor === undefined || entry === undefined) {
+    return { kind: 'error', text: 'read-confinement: this profile cannot save configuration; edit cordis.patch.yml instead' }
+  }
+
+  const action = word === 'remove' ? 'remove' : 'add'
+  const touched = []
+  let warning
+  try {
+    await editor.edit(entry, (raw) => {
+      let next = raw !== null && typeof raw === 'object' ? { ...raw } : {}
+      for (const list of rootListsFor(word)) {
+        const effective = list === 'denyRoots' ? state.config.denyRoots : state.config.readRoots
+        const result = changeRoot({ raw: next, action, list, root, effective, paths: state.paths })
+        if (result.config === undefined) continue
+        next = result.config
+        touched.push(list)
+        if (result.warning !== undefined) warning = result.warning
+      }
+      return next
+    })
+  } catch (error) {
+    return { kind: 'error', text: `read-confinement: the configuration was not saved: ${describe(error)}` }
+  }
+  if (touched.length === 0) return { kind: 'error', text: `read-confinement: ${state.paths.display(root)} is not managed` }
+  const where = touched.map((list) => (list === 'denyRoots' ? 'protected' : 'readable')).join(' and ')
+  return {
+    kind: 'success',
+    text: `read-confinement: ${action === 'add' ? 'added' : 'removed'} ${state.paths.display(root)} (${where}). The plugin restarts to apply it.${warning === undefined ? '' : `\nwarning: ${warning}`}`,
+  }
+}
+
+/**
+ * @param {string} word - command word.
+ * @returns {('readRoots' | 'denyRoots')[]} lists the word touches.
+ */
+function rootListsFor(word) {
+  if (word === 'allow') return ['readRoots']
+  if (word === 'deny') return ['denyRoots']
+  return ['readRoots', 'denyRoots']
+}
+
+/**
+ * @param {unknown} value - candidate list.
+ * @returns {string[]} the list's string members.
+ */
+function asList(value) {
+  return Array.isArray(value) ? value.filter((entry) => typeof entry === 'string') : []
 }
 
 /**

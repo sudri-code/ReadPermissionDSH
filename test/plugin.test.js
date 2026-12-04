@@ -147,7 +147,7 @@ test('an invalid configuration refuses activation instead of half-working', () =
   }
 })
 
-test('the slash command is registered when the commands service is mounted', () => {
+test('the slash command is registered when the commands service is mounted', async () => {
   const journalRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'rc-journal-'))
   const restore = withEnv({ DSH_READ_CONFINEMENT_PROBE: '0', DSH_READ_CONFINEMENT_JOURNAL_DIR: journalRoot })
   try {
@@ -156,11 +156,11 @@ test('the slash command is registered when the commands service is mounted', () 
     assert.equal(commands.length, 1)
     assert.equal(commands[0].name, 'read-confinement')
 
-    const status = commands[0].handler({ rawInput: 'status', agent: {} })
+    const status = await commands[0].handler({ rawInput: 'status', agent: {} })
     assert.equal(status.kind, 'success')
     assert.match(status.text, /read-confinement .* — (ACTIVE|DEGRADED)/)
 
-    const unknown = commands[0].handler({ rawInput: 'nonsense', agent: {} })
+    const unknown = await commands[0].handler({ rawInput: 'nonsense', agent: {} })
     assert.equal(unknown.kind, 'error')
     assert.match(unknown.text, /usage/)
   } finally {

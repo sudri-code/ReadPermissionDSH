@@ -53,4 +53,6 @@ Until a per-machine allowlist is validated, the mode stays opt-in and unproven:
 
 ## Diagnostics
 
+Manage the lists from the session: `/read-confinement list`, `allow <path>`, `deny <path>`, `remove <path>`. A change is written to the plugin row through the profile config editor and takes effect after the row restarts.
+
 The journal is `~/Library/Logs/DeepSeek Harness/read-confinement/events.ndjson` (mode 0600). It records activation, the two-way sandbox probe, every refusal, every approval, and coverage gaps, and never contains file contents, command text, or search patterns.
