@@ -25,7 +25,8 @@ All settings live in the bundle row (`Read confinement` in the plugin list) and 
 | `readRoots` | install directory | Extra roots that are always readable |
 | `denyRoots` | SSH, `.dsh`, cloud credentials, keychains | Roots that are always denied |
 | `allowTempRoots` | `true` | Let the agent read temp files without approval |
-| `shellReadMode` | `deny-list` | `deny-list` blocks secrets only; `allow-list` is a strict perimeter; `off` disables the shell layer |
+| `shellReadMode` | `deny-list` | `deny-list` blocks secrets only; `allow-list` is a strict perimeter (experimental, see below); `off` disables the shell layer |
+| `compatProbe` | `false` | run the terminal compatibility set at activation and journal every failure |
 | `sessionGrant` | `true` | Remember one approved file until the session ends |
 | `diagnostics` | `false` | Also journal the calls that were allowed |
 
@@ -37,6 +38,18 @@ All settings live in the bundle row (`Read confinement` in the plugin list) and 
 - macOS only. The plugin refuses to activate elsewhere rather than giving partial protection.
 - Network exfiltration is not addressed.
 - Tools and CLIs that need a protected root (`gh` reads `~/.config/gh`, `ssh` reads `~/.ssh`) stop working from inside the agent. Run them outside the agent, or disable this plugin while you need them.
+
+## Strict shell mode is experimental
+
+`allow-list` denies file content everywhere and re-allows the workspace, the configured roots, temp areas and a system list. On macOS 26 the shipped system list is **not sufficient**: a confined `bash` aborts before printing anything, and Seatbelt's denial log does not reach the process stderr, so the missing path is not visible from the failure alone.
+
+Until a per-machine allowlist is validated, the mode stays opt-in and unproven:
+
+1. set `shellReadMode: allow-list` and `compatProbe: true`;
+2. restart and open `~/Library/Logs/DeepSeek Harness/read-confinement/events.ndjson`;
+3. every `compat` record names a command and its exit status; add the missing system roots to `shellReadMode`'s allowlist until `compat-summary` says `ok`.
+
+`deny-list` — the default — does not have this problem: it only appends deny rules, so the base profile keeps working, which the live checks confirm.
 
 ## Diagnostics
 

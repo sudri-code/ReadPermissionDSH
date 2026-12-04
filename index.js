@@ -25,6 +25,7 @@ import { createJournal } from './lib/journal.js'
 import { createGate } from './lib/gate.js'
 import { SYSTEM_READ_ROOTS, installConfineFence, readFenceForms } from './lib/sandbox.js'
 import { renderCheck, renderStatus } from './lib/status.js'
+import { compatibilityProfile, probeCompatibility } from './lib/compat.js'
 
 export const name = 'read-confinement'
 
@@ -159,6 +160,8 @@ export function apply(ctx, rawConfig) {
     })
   }
 
+  if (config.compatProbe) runCompatProbe(ctx, journal, formsFor, config)
+
   const provider = unwrap(ctx.sandbox)
   try {
     const restore = installConfineFence({ provider, formsFor })
@@ -176,6 +179,48 @@ export function apply(ctx, rawConfig) {
     journal.record({ ev: 'activate-failed', lv: 'error', act: 'fence', why: describe(error) })
     throw error
   }
+}
+
+/**
+ * Run the terminal compatibility set under the real read fence and journal
+ * every failure, including the paths Seatbelt reports as denied.
+ *
+ * @param {object} ctx - plugin context.
+ * @param {ReturnType<typeof createJournal>} journal - decision journal.
+ * @param {(policy: object) => string[] | undefined} formsFor - fence builder.
+ * @param {import('./lib/config.js').ReadConfinementConfig} config - normalized config.
+ * @returns {void}
+ */
+function runCompatProbe(ctx, journal, formsFor, config) {
+  let policy
+  try {
+    policy = ctx.sandboxPolicy.resolve({})
+  } catch (error) {
+    journal.record({ ev: 'compat-summary', lv: 'warn', act: 'skipped', why: describe(error) })
+    return
+  }
+  const forms = formsFor(policy) ?? []
+  const outcome = probeCompatibility({ profile: compatibilityProfile(forms) })
+  for (const result of outcome.results) {
+    journal.record({
+      ev: 'compat',
+      lv: result.exit === 0 ? 'info' : 'warn',
+      act: result.name,
+      why: result.exit === 0 ? 'ok' : 'failed',
+      extra: {
+        exit: result.exit,
+        mode: config.shellReadMode,
+        denied: result.denied.slice(0, 10),
+        stderr: result.stderr.slice(0, 400),
+      },
+    })
+  }
+  journal.record({
+    ev: 'compat-summary',
+    lv: outcome.failed.length === 0 ? 'info' : 'warn',
+    act: outcome.failed.length === 0 ? 'ok' : 'failed',
+    why: outcome.failed.length === 0 ? 'all-passed' : outcome.failed.join(','),
+  })
 }
 
 /**

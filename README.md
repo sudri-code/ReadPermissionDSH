@@ -51,6 +51,8 @@ node --test test/*.test.js
 
 ## Limits
 
+`shellReadMode: allow-list` (a strict read perimeter for subprocesses) is **experimental**: on macOS 26 the shipped system list is not yet sufficient and the failure is silent. Use `deny-list`, or validate `allow-list` with `compatProbe: true` as described in [docs/DETAIL.md](docs/DETAIL.md).
+
 See "Known limits" in [docs/DETAIL.md](docs/DETAIL.md): environment and Keychain secrets, network exfiltration, and a narrow symlink race are out of scope. The shell layer in `deny-list` mode is a secret blocklist, not a perimeter.
 
 One consequence worth knowing first: CLIs that read a protected root stop working from inside the agent — `gh` reads `~/.config/gh`, `ssh` reads `~/.ssh`. Run them outside the agent, or disable the plugin while you need them.
