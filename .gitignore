@@ -1,2 +1,4 @@
 .DS_Store
 node_modules/
+# Vendored DSH package extracts used for research; not redistributed.
+evidence/
