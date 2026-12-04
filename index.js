@@ -16,6 +16,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 
 import { normalizeConfig } from './lib/config.js'
@@ -64,6 +65,7 @@ export function apply(ctx, rawConfig) {
     onDegraded: (reason) => writeStderr(`[read-confinement] ${reason}`),
   })
 
+  const warnings = [...config.warnings, ...collectConfigWarnings(config, paths, home)]
   journal.record({
     ev: 'activate',
     lv: 'info',
@@ -76,16 +78,16 @@ export function apply(ctx, rawConfig) {
       denyRoots: config.denyRoots.length,
       sessionGrant: config.sessionGrant,
       journal: journal.degraded ? 'degraded' : journal.file ?? 'none',
+      cfg: configHash(config),
     },
   })
-  for (const warning of config.warnings) journal.record({ ev: 'config-warning', lv: 'warn', why: warning })
-  if (paths.key(paths.canonical(config.readRoots.at(0) ?? '')) === paths.key(paths.canonical(home))) {
-    journal.record({ ev: 'config-warning', lv: 'warn', why: 'a read root equals the home directory' })
-  }
+  for (const warning of warnings) journal.record({ ev: 'config-warning', lv: 'warn', why: warning })
 
   const state = {
     config,
     paths,
+    warnings,
+    home: paths.canonical(home),
     tempRoots,
     journalFile: journal.file,
     journalDegraded: journal.degraded,
@@ -118,6 +120,7 @@ export function apply(ctx, rawConfig) {
       }
     },
     grants: createGrantStore(),
+    home: paths.canonical(home),
     onUnknownTool: (toolName) => {
       if (seenUnknownTools.has(toolName)) return
       seenUnknownTools.add(toolName)
@@ -222,6 +225,54 @@ function probeSandbox(journal) {
     )
   }
   return { ok, at: new Date().toISOString() }
+}
+
+/**
+ * Configuration findings that are legal but weaken the boundary. They are
+ * surfaced instead of silently accepted, because a protection that is on paper
+ * only is worse than none.
+ *
+ * @param {import('./lib/config.js').ReadConfinementConfig} config - normalized config.
+ * @param {import('./lib/paths.js').PathTools} paths - path helpers.
+ * @param {string} home - home directory.
+ * @returns {string[]} human-readable warnings.
+ */
+function collectConfigWarnings(config, paths, home) {
+  const warnings = []
+  const homeRoot = paths.canonical(home)
+  for (const root of config.readRoots) {
+    const canonical = paths.canonical(root)
+    if (paths.isUnder(homeRoot, canonical)) warnings.push(`read root ${paths.display(canonical)} contains the home directory`)
+    if (config.denyRoots.some((denied) => paths.isUnder(paths.canonical(denied), canonical))) {
+      warnings.push(`read root ${paths.display(canonical)} contains a protected root; the protected root still wins`)
+    }
+  }
+  const profileDir = process.env.DSH_PROFILE_DIR
+  if (typeof profileDir === 'string' && config.readRoots.some((root) => paths.isUnder(profileDir, paths.canonical(root)))) {
+    warnings.push('a read root exposes the DSH profile directory')
+  }
+  return warnings
+}
+
+/**
+ * Stable short fingerprint of the effective boundary, so a journal can answer
+ * "did the configuration change when protection weakened".
+ *
+ * @param {import('./lib/config.js').ReadConfinementConfig} config - normalized config.
+ * @returns {string} a 16-character hex digest.
+ */
+function configHash(config) {
+  const material = JSON.stringify({
+    fenceModes: [...config.fenceModes].sort(),
+    outsideAction: config.outsideAction,
+    readRoots: [...config.readRoots].sort(),
+    denyRoots: [...config.denyRoots].sort(),
+    shellReadMode: config.shellReadMode,
+    allowTempRoots: config.allowTempRoots,
+    strictUnknownTools: config.strictUnknownTools,
+    sessionGrant: config.sessionGrant,
+  })
+  return createHash('sha256').update(material).digest('hex').slice(0, 16)
 }
 
 /**

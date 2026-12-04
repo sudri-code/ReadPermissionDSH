@@ -18,7 +18,7 @@ const config = {
   diagnostics: false,
   warnings: [],
 }
-const tempRoots = ['/private/tmp']
+const tempRoots = ['/private/tmp', '/dev/null']
 
 function decideOne(canonicalPath, overrides = {}) {
   return decide({
@@ -97,4 +97,11 @@ test('every outside path is collected into one approval', () => {
   })
   assert.equal(decision.kind, DECISION.ASK)
   assert.deepEqual(decision.paths, ['/Users/tester/a.txt', '/Users/tester/b.txt'])
+})
+
+test('device files are not temp roots, so a file descriptor path asks first', () => {
+  for (const path of ['/dev/fd/3', '/dev/stdin', '/dev/tty']) {
+    assert.equal(decideOne(path).kind, DECISION.ASK)
+  }
+  assert.equal(decideOne('/dev/null').rule, 'temp-root')
 })

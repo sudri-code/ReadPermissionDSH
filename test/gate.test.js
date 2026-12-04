@@ -325,3 +325,30 @@ test('a write-intent path inside a protected root is still denied', async () => 
   assert.equal(decision.info.code, CODE.PROTECTED_PATH)
   assert.equal(calls.length, 0)
 })
+
+test('a workspace that contains the home directory records a guard warning once', async () => {
+  const records = []
+  const gate = createGate({
+    config: baseConfig({ denyRoots: ['/Users/tester/.ssh'] }),
+    paths: createPathTools({ home: '/Users/tester', platform: 'darwin' }),
+    tempRoots: [],
+    extraTools: {},
+    record: (entry) => records.push(entry),
+    approval: () => ({ request: async () => 'allowed-once' }),
+    workingDirectory: () => '/Users/tester',
+    resolvePolicy: () => ({ mode: 'workspace-write', workspaceRoot: '/Users/tester' }),
+    grants: { has: () => false, add: () => {} },
+    home: '/Users/tester',
+  })
+  await gate.preExecute(exec('read', { file_path: '/Users/tester/a' }, { id: 'g1' }), allowDownstream)
+  await gate.preExecute(exec('read', { file_path: '/Users/tester/b' }, { id: 'g2' }), allowDownstream)
+  const guards = records.filter((entry) => entry.ev === 'workspace-guard')
+  assert.equal(guards.length, 1)
+  assert.equal(guards[0].why, 'workspace-contains-home')
+})
+
+test('an ordinary project workspace records no guard warning', async () => {
+  const { gate, records } = setup()
+  await gate.preExecute(exec('read', { file_path: `${WS}/a` }), allowDownstream)
+  assert.equal(records.some((entry) => entry.ev === 'workspace-guard'), false)
+})

@@ -66,7 +66,7 @@
 
 ## 6. Что осталось до полного v1
 
-1. E2E-прогон сценариев §11 пользователем (Full access, `never`, отказ, отмена, симлинк из workspace).
+1. E2E-прогон сценариев §11 пользователем — чек-лист в [TESTING.md](TESTING.md) (Full access, `never`, отказ, отмена, симлинк из workspace).
 2. Правило про `/dev/fd` в tool-слое (сейчас `/dev` попадает только в shell allow-list, в tool-слое его нет).
 3. Upstream design note: `readMode` в `SandboxExecutionPolicy`, событие `fs/read-intent`, read-only widening — оформлен в [upstream-note.md](upstream-note.md).
 4. Решение по UI-индикатору (M5) — сейчас только `/read-confinement status`.

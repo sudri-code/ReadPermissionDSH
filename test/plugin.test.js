@@ -180,3 +180,17 @@ test('a non-macOS host refuses activation instead of protecting partially', () =
     restore()
   }
 })
+
+test('activation journals a configuration fingerprint and surfaces risky roots', () => {
+  const journalRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'rc-journal-'))
+  const restore = withEnv({ DSH_READ_CONFINEMENT_PROBE: '0', DSH_READ_CONFINEMENT_JOURNAL_DIR: journalRoot })
+  try {
+    const { ctx } = fakeContext()
+    apply(ctx, { readRoots: [os.homedir()] })
+    const journal = fs.readFileSync(path.join(journalRoot, 'read-confinement', 'events.ndjson'), 'utf8')
+    assert.match(journal, /"cfg":"[0-9a-f]{16}"/)
+    assert.match(journal, /config-warning.*contains the home directory/)
+  } finally {
+    restore()
+  }
+})
