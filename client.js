@@ -6,14 +6,37 @@ window.__ModuleLoader__.load({
     const ENTRY = 'read-confinement'
     const NS = 'read-confinement'
 
+    // Kept identical to DEFAULT_DENY_ROOTS in lib/config.js; an empty stored
+    // list means these are in force, so the page must show them to be honest.
+    const DEFAULT_DENY_ROOTS = [
+      '~/.ssh',
+      '~/.dsh',
+      '~/.aws',
+      '~/.azure',
+      '~/.config/gcloud',
+      '~/.kube',
+      '~/.gnupg',
+      '~/.docker',
+      '~/.netrc',
+      '~/.npmrc',
+      '~/.pypirc',
+      '~/.git-credentials',
+      '~/.config/gh',
+      '~/.password-store',
+      '~/.config/op',
+      '~/Library/Keychains',
+      '~/.local/share/keyrings',
+      '~/Library/Messages',
+    ]
+
     const dict = {
       en: {
         nav: 'Read confinement',
         intro: 'Reads outside the workspace ask first. Protected roots are refused before any prompt.',
         readable: 'Readable roots',
         protected: 'Protected roots',
-        emptyReadable: 'Only the workspace and temp areas are readable.',
-        emptyProtected: 'The default protected roots are in effect.',
+        emptyReadable: 'Readable roots are not customised: the workspace, temp areas and the install directory are readable.',
+        emptyProtected: 'Showing the default protected roots; removing one writes the remaining list.',
         add: 'Add',
         remove: 'Remove',
         reset: 'Reset to defaults',
@@ -22,14 +45,15 @@ window.__ModuleLoader__.load({
         saved: 'Saved',
         failed: 'Not saved',
         invalid: 'Enter an absolute path or one starting with ~/',
+        defaults: 'default',
       },
       ru: {
         nav: 'Ограничение чтения',
         intro: 'Чтение вне рабочей области спрашивает разрешение. Защищённые каталоги запрещены без вопросов.',
         readable: 'Разрешённые каталоги',
         protected: 'Защищённые каталоги',
-        emptyReadable: 'Читается только рабочая область и временные каталоги.',
-        emptyProtected: 'Действуют защищённые каталоги по умолчанию.',
+        emptyReadable: 'Список не настроен: читаются рабочая область, временные каталоги и каталог установки.',
+        emptyProtected: 'Показаны защищённые каталоги по умолчанию; удаление одного запишет оставшийся список.',
         add: 'Добавить',
         remove: 'Убрать',
         reset: 'Сбросить к умолчанию',
@@ -38,14 +62,15 @@ window.__ModuleLoader__.load({
         saved: 'Сохранено',
         failed: 'Не сохранено',
         invalid: 'Введите абсолютный путь или путь, начинающийся с ~/',
+        defaults: 'по умолчанию',
       },
       zh: {
         nav: '读取限制',
         intro: '工作区之外的读取需要先确认。受保护的目录会在询问之前直接拒绝。',
         readable: '可读目录',
         protected: '受保护目录',
-        emptyReadable: '仅可读取工作区和临时目录。',
-        emptyProtected: '当前使用默认的受保护目录。',
+        emptyReadable: '未自定义：可读取工作区、临时目录和安装目录。',
+        emptyProtected: '显示默认的受保护目录；移除一个会写入剩余的列表。',
         add: '添加',
         remove: '移除',
         reset: '恢复默认',
@@ -54,6 +79,7 @@ window.__ModuleLoader__.load({
         saved: '已保存',
         failed: '未保存',
         invalid: '请输入绝对路径或以 ~/ 开头的路径',
+        defaults: '默认',
       },
     }
 
@@ -73,6 +99,7 @@ window.__ModuleLoader__.load({
           style: { display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 0' },
         },
         h('code', { style: { flex: '1', overflowWrap: 'anywhere' } }, root),
+        props.isDefault ? h('span', { style: { fontSize: '11px', opacity: 0.55 } }, t('defaults')) : null,
         h('button', {
           type: 'button',
           onClick: () => { void props.change(props.roots.filter((entry) => entry !== root)) },
@@ -115,8 +142,11 @@ window.__ModuleLoader__.load({
 
       const value = snapshot.value ?? {}
       const ready = snapshot.value !== undefined
-      const readRoots = Array.isArray(value.readRoots) ? value.readRoots : []
-      const denyRoots = Array.isArray(value.denyRoots) ? value.denyRoots : []
+      const storedRead = Array.isArray(value.readRoots) ? value.readRoots : []
+      const storedDeny = Array.isArray(value.denyRoots) ? value.denyRoots : []
+      // An empty list means "no override": show what is actually enforced.
+      const readRoots = storedRead
+      const denyRoots = storedDeny.length > 0 ? storedDeny : DEFAULT_DENY_ROOTS
       const t = api.t
 
       const change = async (field, next) => {
@@ -132,12 +162,14 @@ window.__ModuleLoader__.load({
             title: t('readable'),
             hint: readRoots.length === 0 ? t('emptyReadable') : '',
             roots: readRoots,
+            isDefault: false,
             change: (next) => change('readRoots', next),
           }),
           h(RootList, {
             title: t('protected'),
-            hint: denyRoots.length === 0 ? t('emptyProtected') : '',
+            hint: storedDeny.length === 0 ? t('emptyProtected') : '',
             roots: denyRoots,
+            isDefault: storedDeny.length === 0,
             change: (next) => change('denyRoots', next),
           }),
         ) : null,
