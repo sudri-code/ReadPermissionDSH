@@ -27,8 +27,31 @@ import { SYSTEM_READ_ROOTS, installConfineFence, readFenceForms } from './lib/sa
 import { renderCheck, renderStatus } from './lib/status.js'
 import { compatibilityProfile, probeCompatibility } from './lib/compat.js'
 import { changeRoot, normalizeRootInput, renderRoots } from './lib/roots.js'
+import z from './vendor/schemastery.mjs'
+
+/**
+ * Row schema. Every field is declared so the loader validates the row, and the
+ * two root lists are `volatile`: the settings service updates them in place, so
+ * the panel and the commands change the boundary without restarting the plugin.
+ */
+export const Config = z.object({
+  fenceModes: z.array(z.string()).default(['read-only', 'workspace-write']),
+  outsideAction: z.string().default('ask'),
+  readRoots: z.array(z.string()).volatile().default([]),
+  denyRoots: z.array(z.string()).volatile().default([]),
+  allowTempRoots: z.boolean().default(true),
+  strictUnknownTools: z.boolean().default(false),
+  shellReadMode: z.string().default('deny-list'),
+  shellAllowRoots: z.array(z.string()).default([]),
+  sessionGrant: z.boolean().default(true),
+  diagnostics: z.boolean().default(false),
+  compatProbe: z.boolean().default(false),
+})
 
 export const name = 'read-confinement'
+
+/** The row id this plugin occupies; also its settings namespace. */
+const ENTRY_ID = 'read-confinement'
 
 /** Services that must exist before the gate can decide anything. */
 export const inject = ['tools', 'sandbox', 'sandboxPolicy']
@@ -54,7 +77,8 @@ export function apply(ctx, rawConfig) {
       + 'remove it or switch the session to Full access. Activating it partially would give a false sense of protection.',
     )
   }
-  const { config, errors } = normalizeConfig(rawConfig)
+  const stored = storedRoots(rawConfig)
+  const { config, errors } = normalizeConfig(stored.overlay)
   if (errors.length > 0) {
     throw new Error(`read-confinement: invalid configuration: ${errors.join('; ')}`)
   }
@@ -100,6 +124,19 @@ export function apply(ctx, rawConfig) {
     gateInstalled: false,
   }
 
+  /**
+   * Re-read the volatile lists so an edit made through Settings applies to the
+   * next decision without a restart. Empty lists mean "no override".
+   *
+   * @returns {void}
+   */
+  const refreshRoots = () => {
+    const live = storedRoots(rawConfig)
+    config.readRoots = live.read ?? []
+    config.denyRoots = live.deny ?? config.defaultDenyRoots
+  }
+  config.defaultDenyRoots = [...config.denyRoots]
+
   const seenUnknownTools = new Set()
   const gate = createGate({
     config,
@@ -124,6 +161,7 @@ export function apply(ctx, rawConfig) {
     },
     grants: createGrantStore(),
     home: paths.canonical(home),
+    refresh: refreshRoots,
     onUnknownTool: (toolName) => {
       if (seenUnknownTools.has(toolName)) return
       seenUnknownTools.add(toolName)
@@ -144,6 +182,7 @@ export function apply(ctx, rawConfig) {
 
   const denyRoots = config.denyRoots.map((root) => paths.canonical(root))
   const formsFor = (policy) => {
+    refreshRoots()
     if (!config.fenceModes.includes(policy.mode)) return undefined
     const workspaceRoot = paths.canonical(policy.workspaceRoot)
     const allowRoots = config.shellReadMode === 'allow-list'
@@ -344,6 +383,39 @@ function journalDirectory(ctx) {
 }
 
 /**
+ * Read the two root lists from the row config, unwrapping volatile references
+ * when the loader supplied them.
+ *
+ * @param {unknown} rawConfig - the row's config.
+ * @returns {{ read: string[] | undefined, deny: string[] | undefined, overlay: object }} stored values and the config to normalize.
+ */
+function storedRoots(rawConfig) {
+  const raw = rawConfig !== null && typeof rawConfig === 'object' ? rawConfig : {}
+  const { readRoots: rawRead, denyRoots: rawDeny, ...rest } = raw
+  const read = unwrapList(rawRead)
+  const deny = unwrapList(rawDeny)
+  return {
+    read,
+    deny,
+    overlay: {
+      ...rest,
+      ...read === undefined ? {} : { readRoots: read },
+      ...deny === undefined ? {} : { denyRoots: deny },
+    },
+  }
+}
+
+/**
+ * @param {unknown} value - a plain array or a volatile reference.
+ * @returns {string[] | undefined} the stored list, or `undefined` when unset.
+ */
+function unwrapList(value) {
+  const inner = value !== null && typeof value === 'object' && typeof value.get === 'function' ? value.get() : value
+  if (!Array.isArray(inner) || inner.length === 0) return undefined
+  return inner.filter((entry) => typeof entry === 'string')
+}
+
+/**
  * @param {object} service - possibly traceable service reference.
  * @returns {object} the raw service instance.
  */
@@ -432,6 +504,30 @@ function createGrantStore() {
  */
 function registerCommand(ctx, state, journal) {
   if (typeof ctx.inject !== 'function') return
+  // The settings document only lists ACTIVE entries, so this check must run
+  // after this fiber settles; a synchronous describe() would exclude ourselves.
+  const settingsTimer = setTimeout(() => {
+    const settings = typeof ctx.get === 'function' ? ctx.get('settings') : undefined
+    if (typeof settings?.describe !== 'function') return
+    try {
+      const descriptors = settings.describe()
+      const form = descriptors.find((entry) => entry.ns === ENTRY_ID)
+      journal.record({
+        ev: 'selfcheck',
+        lv: form === undefined ? 'warn' : 'info',
+        act: form === undefined ? 'settings-form-absent' : 'settings-form-exposed',
+        why: form === undefined ? 'namespace-not-found' : 'volatile-roots',
+        extra: form === undefined
+          ? { total: descriptors.length }
+          : { revision: form.revision, fields: Object.keys(form.value ?? {}) },
+      })
+    } catch (error) {
+      journal.record({ ev: 'selfcheck', lv: 'warn', act: 'settings-form-error', why: describe(error) })
+    }
+  }, 1000)
+  if (typeof settingsTimer?.unref === 'function') settingsTimer.unref()
+  ctx.effect(() => () => clearTimeout(settingsTimer))
+
   ctx.inject(['commands'], (sub) => {
     if (typeof sub.commands?.register !== 'function') return
     const writable = ctx.fiber?.entry !== undefined && typeof ctx.get('configEditor')?.edit === 'function'
@@ -510,36 +606,39 @@ async function editRoot(input, word, rawPath) {
   })
   if (normalized.root === undefined) return { kind: 'error', text: `read-confinement: ${normalized.error}` }
   const root = normalized.root
-  const editor = typeof ctx.get === 'function' ? ctx.get('configEditor') : undefined
-  const entry = ctx.fiber?.entry
-  if (editor === undefined || entry === undefined) {
-    return { kind: 'error', text: 'read-confinement: this profile cannot save configuration; edit cordis.patch.yml instead' }
-  }
-
-  const action = word === 'remove' ? 'remove' : 'add'
+  const lists = rootListsFor(word)
+  const next = {}
   const touched = []
   let warning
-  try {
-    await editor.edit(entry, (raw) => {
-      let next = raw !== null && typeof raw === 'object' ? { ...raw } : {}
-      for (const list of rootListsFor(word)) {
-        const effective = list === 'denyRoots' ? state.config.denyRoots : state.config.readRoots
-        const result = changeRoot({ raw: next, action, list, root, effective, paths: state.paths })
-        if (result.config === undefined) continue
-        next = result.config
-        touched.push(list)
-        if (result.warning !== undefined) warning = result.warning
-      }
-      return next
-    })
-  } catch (error) {
-    return { kind: 'error', text: `read-confinement: the configuration was not saved: ${describe(error)}` }
+  for (const list of lists) {
+    const effective = list === 'denyRoots' ? state.config.denyRoots : state.config.readRoots
+    const result = changeRoot({ raw: {}, action: word === 'remove' ? 'remove' : 'add', list, root, effective, paths: state.paths })
+    if (result.config === undefined) continue
+    next[list] = result.config[list]
+    touched.push(list)
+    if (result.warning !== undefined) warning = result.warning
   }
   if (touched.length === 0) return { kind: 'error', text: `read-confinement: ${state.paths.display(root)} is not managed` }
+
+  const settings = typeof ctx.get === 'function' ? ctx.get('settings') : undefined
+  try {
+    if (typeof settings?.update === 'function') {
+      await settings.update(ENTRY_ID, next)
+    } else {
+      const editor = typeof ctx.get === 'function' ? ctx.get('configEditor') : undefined
+      const entry = ctx.fiber?.entry
+      if (editor === undefined || entry === undefined) {
+        return { kind: 'error', text: 'read-confinement: this profile cannot save configuration; edit cordis.patch.yml instead' }
+      }
+      await editor.edit(entry, (raw) => ({ ...(raw !== null && typeof raw === 'object' ? raw : {}), ...next }))
+    }
+  } catch (error) {
+    return { kind: 'error', text: `read-confinement: the change was not saved: ${describe(error)}` }
+  }
   const where = touched.map((list) => (list === 'denyRoots' ? 'protected' : 'readable')).join(' and ')
   return {
     kind: 'success',
-    text: `read-confinement: ${action === 'add' ? 'added' : 'removed'} ${state.paths.display(root)} (${where}). The plugin restarts to apply it.${warning === undefined ? '' : `\nwarning: ${warning}`}`,
+    text: `read-confinement: ${word === 'remove' ? 'removed' : 'added'} ${state.paths.display(root)} (${where}).${warning === undefined ? '' : `\nwarning: ${warning}`}`,
   }
 }
 

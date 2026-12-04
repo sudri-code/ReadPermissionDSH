@@ -16,6 +16,12 @@ The effective mode is read from the session's sandbox policy, never from tool ar
 
 ## Settings
 
+The plugin adds a **Read confinement** section to Settings. It lists the readable and the protected roots and lets you add or remove them; changes are stored as volatile configuration, so they apply to the next decision without restarting the plugin. Removing every entry from a list restores that list's defaults.
+
+The same lists are editable from a session with `/read-confinement list | allow <path> | deny <path> | remove <path>`.
+
+## Settings reference
+
 All settings live in the bundle row (`Read confinement` in the plugin list) and are edited in `cordis.patch.yml`.
 
 | Key | Default | Meaning |

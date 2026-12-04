@@ -57,6 +57,10 @@ See "Known limits" in [docs/DETAIL.md](docs/DETAIL.md): environment and Keychain
 
 One consequence worth knowing first: CLIs that read a protected root stop working from inside the agent — `gh` reads `~/.config/gh`, `ssh` reads `~/.ssh`. Run them outside the agent, or disable the plugin while you need them.
 
+## Settings page
+
+The bundle ships a client half, so the plugin also adds a **Read confinement** section to Settings: both root lists, editable, applied live (the lists are volatile configuration, no restart). The slash commands remain as the scriptable equivalent.
+
 ## Acceptance
 
 The automated suite covers the gate, the policy, the Seatbelt layer and the bundle wiring. The handful of checks that need a human (switching a permission preset, changing the approval policy, pressing Reject) are listed in [docs/TESTING.md](docs/TESTING.md).
