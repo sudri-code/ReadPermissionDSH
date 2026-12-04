@@ -352,3 +352,17 @@ test('an ordinary project workspace records no guard warning', async () => {
   await gate.preExecute(exec('read', { file_path: `${WS}/a` }), allowDownstream)
   assert.equal(records.some((entry) => entry.ev === 'workspace-guard'), false)
 })
+
+test('diagnostics mode journals allowed decisions, quiet mode does not', async () => {
+  const quiet = setup()
+  await quiet.gate.preExecute(exec('read', { file_path: `${WS}/a` }), allowDownstream)
+  assert.equal(quiet.records.some((entry) => entry.ev === 'decision' && entry.act === 'allow'), false)
+
+  const loud = setup({ config: { diagnostics: true } })
+  await loud.gate.preExecute(exec('read', { file_path: `${WS}/a` }), allowDownstream)
+  const record = loud.records.find((entry) => entry.ev === 'decision' && entry.act === 'allow')
+  assert.ok(record)
+  assert.equal(record.why, 'workspace')
+  assert.equal(record.mode, 'workspace-write')
+  assert.equal('arguments' in record, false)
+})

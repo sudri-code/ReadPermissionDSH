@@ -48,6 +48,9 @@
 | `bash cat/ls ~/.ssh` → `Operation not permitted` | ✅ |
 | Обычные чтения из shell (`/etc/hosts`, `~/.gitconfig`) | ✅ не сломаны |
 | `glob`/`grep` в workspace | ✅ без промптов, без ложных блокировок |
+| Симлинк из workspace в защищённый корень | ✅ deny по цели (`RC_PROTECTED_PATH`), без раскрытия пути модели |
+| Журнал не содержит содержимого файлов, аргументов и stdout | ✅ проверено по всему файлу журнала |
+| Режим `diagnostics` включает запись allow-решений | ✅ unit + проверка полей записи |
 | Журнал активации/probe/решений | ✅ |
 | Full access | ✅ на уровне кода: гейт ungated, `confine` не вызывается (integration-тест); живое переключение — за пользователем |
 | `never`-политика и отказ/отмена | ✅ unit + integration (`rejected`/`cancelled`/`unavailable`/throw → `deny` с `RC_*`); живой прогон — за пользователем |
