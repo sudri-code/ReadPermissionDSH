@@ -1,0 +1,42 @@
+# Workspace-only reads
+
+The agent keeps working freely inside the project folder. Reading a file outside it needs your explicit approval, and a short list of secret roots can never be read at all — not by a file tool and not by a shell command.
+
+## What changes
+
+| Situation | Behaviour |
+|---|---|
+| Read inside the workspace | Unchanged, no prompts |
+| Read outside the workspace | One approval prompt showing the path; the same file is remembered for the rest of the session |
+| Read a protected root (`~/.ssh`, `~/.dsh`, cloud credentials, keychains) | Refused immediately, without a prompt |
+| Shell command that reads a protected root | Refused by the operating system (`Operation not permitted`) |
+| Session in Full access | Nothing is confined |
+
+The effective mode is read from the session's sandbox policy, never from tool arguments, so a call cannot widen its own permissions.
+
+## Settings
+
+All settings live in the bundle row (`Read confinement` in the plugin list) and are edited in `cordis.patch.yml`.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `fenceModes` | `[read-only, workspace-write]` | Session modes in which reads are confined |
+| `outsideAction` | `ask` | `ask` for approval, or `deny` for a hard refusal |
+| `readRoots` | install directory | Extra roots that are always readable |
+| `denyRoots` | SSH, `.dsh`, cloud credentials, keychains | Roots that are always denied |
+| `allowTempRoots` | `true` | Let the agent read temp files without approval |
+| `shellReadMode` | `deny-list` | `deny-list` blocks secrets only; `allow-list` is a strict perimeter; `off` disables the shell layer |
+| `sessionGrant` | `true` | Remember one approved file until the session ends |
+| `diagnostics` | `false` | Also journal the calls that were allowed |
+
+## Known limits
+
+- A shell command can still read anything that is not in `denyRoots` under `deny-list`, and it inherits the host environment, so environment secrets and Keychain items are out of scope.
+- A file read between the path check and the open (a symlink flipped by a background command) is a residual risk; search results are re-checked after the fact and blocked when they expose a path outside the workspace.
+- Tools without a declared path argument are trusted by default; `strictUnknownTools` turns that into a refusal.
+- macOS only. The plugin refuses to activate elsewhere rather than giving partial protection.
+- Network exfiltration is not addressed.
+
+## Diagnostics
+
+The journal is `~/Library/Logs/DeepSeek Harness/read-confinement/events.ndjson` (mode 0600). It records activation, the two-way sandbox probe, every refusal, every approval, and coverage gaps, and never contains file contents, command text, or search patterns.

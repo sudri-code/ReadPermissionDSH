@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Workspace-only reads",
+    "description": "Confine model file reads to the workspace on macOS: outside paths need approval, secret roots are always denied, and shell commands cannot read them.",
+    "detail": "docs/DETAIL.md"
+  }
+}

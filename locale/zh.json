@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "仅在工作区内读取",
+    "description": "在 macOS 上将模型的文件读取限制在工作区内：工作区外的路径需要批准，机密目录始终被拒绝，shell 命令也无法读取它们。",
+    "detail": "docs/DETAIL.md"
+  }
+}

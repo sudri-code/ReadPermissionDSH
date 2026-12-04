@@ -1,0 +1,14 @@
+# Read confinement: adds a read barrier beside the existing write barrier.
+#
+# The row id is unique to this bundle, so uninstalling the bundle removes the
+# gate and the provider decoration together; no base row is overridden.
+- insert:
+    - id: read-confinement
+      name: '@local/dsh-read-confinement'
+      config:
+        fenceModes: [read-only, workspace-write]
+        outsideAction: ask
+        shellReadMode: deny-list
+        allowTempRoots: true
+        sessionGrant: true
+        diagnostics: false
