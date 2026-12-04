@@ -260,3 +260,68 @@ test('an error result is never re-blocked', async () => {
   )
   assert.deepEqual(result, { kind: 'accept' })
 })
+
+test('a cancelled approval is reported as cancelled, not as a refusal', async () => {
+  const { gate } = setup({ outcome: 'cancelled' })
+  const decision = await gate.preExecute(exec('read', { file_path: '/etc/hosts' }), allowDownstream)
+  assert.equal(decision.kind, 'deny')
+  assert.equal(decision.info.code, CODE.APPROVAL_CANCELLED)
+})
+
+test('a throwing approval channel fails closed', async () => {
+  const { gate } = setup({ approval: { request: async () => { throw new Error('answerer exploded') } } })
+  const decision = await gate.preExecute(exec('read', { file_path: '/etc/hosts' }), allowDownstream)
+  assert.equal(decision.kind, 'deny')
+  assert.equal(decision.info.code, CODE.APPROVAL_UNAVAILABLE)
+})
+
+test('an approval in one session does not leak into another', async () => {
+  const grants = new Map()
+  const records = []
+  const calls = []
+  const gate = createGate({
+    config: baseConfig(),
+    paths: createPathTools({ home: '/Users/tester', platform: 'darwin' }),
+    tempRoots: [],
+    extraTools: {},
+    record: (entry) => records.push(entry),
+    approval: () => ({ request: async (request) => { calls.push(request); return 'allowed-once' } }),
+    workingDirectory: () => WS,
+    resolvePolicy: () => ({ mode: 'workspace-write', workspaceRoot: WS }),
+    grants: {
+      has: (sessionId, key) => grants.get(sessionId)?.has(key) ?? false,
+      add: (sessionId, key) => {
+        const granted = grants.get(sessionId) ?? new Set()
+        granted.add(key)
+        grants.set(sessionId, granted)
+      },
+    },
+  })
+  const sessionA = { name: 'read', arguments: { file_path: '/etc/hosts' }, callId: 'a1', signal: new AbortController().signal, agent: { session: { id: 'sa', header: { cwd: WS } } } }
+  const sessionB = { name: 'read', arguments: { file_path: '/etc/hosts' }, callId: 'b1', signal: new AbortController().signal, agent: { session: { id: 'sb', header: { cwd: WS } } } }
+  await gate.preExecute(sessionA, allowDownstream)
+  await gate.preExecute(sessionB, allowDownstream)
+  assert.equal(calls.length, 2)
+})
+
+test('read-only fenced mode gates like workspace-write', async () => {
+  const { gate, calls } = setup({ mode: 'read-only' })
+  const decision = await gate.preExecute(exec('read', { file_path: '/etc/hosts' }), allowDownstream)
+  assert.deepEqual(decision, { kind: 'allow' })
+  assert.equal(calls.length, 1)
+})
+
+test('a write-intent path outside the workspace is left to the write fence', async () => {
+  const { gate, calls } = setup()
+  const decision = await gate.preExecute(exec('edit', { file_path: '/Users/tester/Documents/out.txt', old_string: 'a', new_string: 'b' }), allowDownstream)
+  assert.deepEqual(decision, { kind: 'allow' })
+  assert.equal(calls.length, 0)
+})
+
+test('a write-intent path inside a protected root is still denied', async () => {
+  const { gate, calls } = setup()
+  const decision = await gate.preExecute(exec('edit', { file_path: '/Users/tester/.ssh/config', old_string: 'a', new_string: 'b' }), allowDownstream)
+  assert.equal(decision.kind, 'deny')
+  assert.equal(decision.info.code, CODE.PROTECTED_PATH)
+  assert.equal(calls.length, 0)
+})

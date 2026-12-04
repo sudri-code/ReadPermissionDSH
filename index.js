@@ -233,6 +233,8 @@ function probeSandbox(journal) {
  * @returns {string | undefined} the journal root directory.
  */
 function journalDirectory(ctx) {
+  const override = process.env.DSH_READ_CONFINEMENT_JOURNAL_DIR
+  if (typeof override === 'string' && override.startsWith('/')) return override
   const home = os.homedir()
   const logs = path.join(home, 'Library', 'Logs', 'DeepSeek Harness')
   try {
