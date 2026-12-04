@@ -37,3 +37,7 @@ test('the client manifest declares the web platform and a settings dependency', 
   assert.ok(manifest.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-settings'))
   assert.equal(manifest.exports['./client'], './client.js')
 })
+
+test('the page is offered only while the host serves its namespace', () => {
+  assert.match(client, /configForms\.whileServed\(\[ENTRY\]/)
+})

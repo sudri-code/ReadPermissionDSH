@@ -184,13 +184,17 @@ window.__ModuleLoader__.load({
         const t = ctx.locale.bind(NS)
         const form = ctx.configForms.get(ENTRY)
         api = { form, t }
-        ctx.slots.inject('settings.section', () => ctx.slots.register({
-          name: 'settings.section',
-          id: ENTRY,
-          order: 55,
-          label: () => t('nav'),
-          locale: NS,
-        }, Section))
+        // Only offer the page while the Host actually serves this namespace.
+        // A plugin that refused to start (a non-macOS host, a bad config) has
+        // no form, and an empty settings section would be a lie.
+        ctx.effect(() => ctx.configForms.whileServed([ENTRY], () =>
+          ctx.slots.inject('settings.section', () => ctx.slots.register({
+            name: 'settings.section',
+            id: ENTRY,
+            order: 55,
+            label: () => t('nav'),
+            locale: NS,
+          }, Section))), 'rc: settings section')
       },
     }
   },
