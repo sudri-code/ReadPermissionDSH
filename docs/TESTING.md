@@ -60,6 +60,10 @@ A matching override replaces the row's whole `config`, so restate every shipped 
 | 14 | Disable the bundle in Plugins | Shell and reads behave exactly as before installation; `ls ~/.ssh` works |
 | 15 | Re-enable it | Steps 1–5 hold again; `/read-confinement status` reports `ACTIVE` and `probe: ok (two-way …)` |
 
-## F. What to send back if something differs
+## F. How the rejection branch was already verified
+
+A human click is not required to prove the wiring: install a one-time answerer bundle that claims `approval/request` for `read` and returns either `rejected` or `allowed-once`, then call the tool. The journal then shows the exact pair (`ask` → `ask-decided`) and the gate's denial code, with the real approval service in the path. That is how `RC_APPROVAL_REJECTED` was confirmed on 2026-12-04; the click itself only exercises the prompt rendering.
+
+## G. What to send back if something differs
 
 One line from the journal plus the step number. A refusal that looks like a bug and a refusal that is a bypass look different in `why`: `deny-root`, `outside`, `workspace`, `mode-ungated`, `no-session`, `unparsed`, `unknown-tool`.

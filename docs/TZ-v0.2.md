@@ -52,8 +52,10 @@
 | Журнал не содержит содержимого файлов, аргументов и stdout | ✅ проверено по всему файлу журнала |
 | Режим `diagnostics` включает запись allow-решений | ✅ unit + проверка полей записи |
 | Журнал активации/probe/решений | ✅ |
-| Full access | ✅ на уровне кода: гейт ungated, `confine` не вызывается (integration-тест); живое переключение — за пользователем |
-| `never`-политика и отказ/отмена | ✅ unit + integration (`rejected`/`cancelled`/`unavailable`/throw → `deny` с `RC_*`); живой прогон — за пользователем |
+| Full access | ✅ подтверждено пользователем живьём |
+| Reject на аппруве | ✅ живьём через настоящий approval-сервис: одноразовый answerer вернул `rejected` → `RC_APPROVAL_REJECTED`, содержимое не вернулось, в журнале пара `ask` → `ask-decided: rejected` |
+| Поиск вне workspace (`glob` с `path: ~`) | ✅ живьём: `ask` с `why: outside-listing` → `allowed-once` → поиск выполнен (сам поиск по всему home упал по таймауту инструмента, не по политике) |
+| `never`-политика и отмена | ✅ unit + integration (`cancelled`/`unavailable`/throw → `deny` с `RC_*`); живой `never` требует кастомного пресета (см. TESTING.md) |
 | `dsh-doc` и install dir в allowlist | ✅ чтение скилла из `app.asar` без аппрува |
 | Плагин виден в Plugins | ✅ `include:read-confinement`, `fiberPhase: active` |
 | Выключение плагина возвращает поведение | ✅ (несколько раз в цикле разработки) |
