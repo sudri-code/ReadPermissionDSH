@@ -27,9 +27,24 @@ In-session: `/read-confinement status`, `/read-confinement check <path>`, `/read
 
 ## C. Approval policy `never`
 
+There is no separate approval switch in the UI: `never` ships only inside the **Full access** preset, where the read gate is off by design. To test `never` together with a confined sandbox, add a preset to the profile patch:
+
+```yaml
+# ~/.dsh/profiles/desktop/cordis.patch.yml
+- id: permission
+  config:
+    presets:
+      read-only:        { sandbox: read-only,        approval: ask }
+      workspace-write:  { sandbox: workspace-write,  approval: ask }
+      headless:         { sandbox: workspace-write,  approval: never, name: 'No prompts', description: 'Confined reads, no approval prompts.' }
+      danger-full-access: { sandbox: danger-full-access, approval: never }
+```
+
+A matching override replaces the row's whole `config`, so restate every shipped preset. Restart, then `/permission headless`.
+
 | # | Do | Expect |
 |---|---|---|
-| 11 | Set the session approval policy to `never`, then `read /etc/hosts` | Deterministic refusal, no hang; journal shows `ask` → `ask-decided: rejected` |
+| 11 | In the `headless` preset, `read /etc/hosts` | Deterministic refusal, no hang; journal shows `ask` → `ask-decided: rejected` |
 
 ## D. Full access
 
